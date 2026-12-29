@@ -170,6 +170,7 @@ export const STARTER_PRODUCTS: Product[] = [
 ];
 
 export const FIRESTORE_RULES_SNIPPET = `rules_version = '2';
+
 service cloud.firestore {
   match /databases/{database}/documents {
     match /{document=**} {
@@ -183,35 +184,27 @@ service cloud.firestore {
     function isAdmin() {
       return isSignedIn()
         && request.auth.token.email_verified == true
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
         && request.auth.token.email.lower() == '${ADMIN_EMAIL}';
     }
 
-    function incoming() { return request.resource.data; }
-    function existing() { return resource.data; }
-
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\\\-]+$');
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_-]+$');
     }
 
     function isAllowedNetwork(network) {
       return network in ['Amazon', 'JVZoo', 'AdCombo', 'WarriorPlus', 'Other'];
     }
 
-    function isAllowedCurrency(currency) {
-      return currency in ['$', '৳', '€', '£'];
-    }
-
     function isHttpsUrl(url) {
-      return url is string && url.size() >= 10 && url.size() <= 1000 && url.matches('^https://.+');
-    }
-
-    function isOptionalImageUrl(url) {
-      return url is string && url.size() <= 1000 && (url == '' || url.matches('^https://.+'));
-    }
-
-    function isValidHighlights(listVal) {
-      return listVal is list && listVal.size() <= 8
-        && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() <= 160));
+      return url is string
+        && url.size() >= 10
+        && url.size() <= 1000
+        && url.matches('^https://.+');
     }
 
     function isValidProductFields(data) {
@@ -220,11 +213,12 @@ service cloud.firestore {
         && data.category is string && data.category.size() >= 2 && data.category.size() <= 60
         && data.price is number && data.price >= 0 && data.price <= 1000000
         && (!('originalPrice' in data) || (data.originalPrice is number && data.originalPrice >= 0 && data.originalPrice <= 1000000))
-        && isAllowedCurrency(data.currency)
+        && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 3
         && isHttpsUrl(data.affiliateUrl)
-        && (!('imageUrl' in data) || isOptionalImageUrl(data.imageUrl))
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 1000 && (data.imageUrl == '' || data.imageUrl.matches('^https://.+'))))
         && data.summary is string && data.summary.size() >= 5 && data.summary.size() <= 800
-        && isValidHighlights(data.highlights)
+        && data.highlights is list && data.highlights.size() <= 8
+        && (data.highlights.size() == 0 || (data.highlights[0] is string && data.highlights[0].size() <= 160))
         && (!('rating' in data) || (data.rating is number && data.rating >= 1 && data.rating <= 5))
         && (!('badgeText' in data) || (data.badgeText is string && data.badgeText.size() <= 32))
         && data.featured is bool
@@ -252,15 +246,21 @@ service cloud.firestore {
     }
 
     function isValidSettings(data) {
-      return data.keys().hasAll(['brandName', 'heroTitle', 'heroSubtitle', 'disclosureText', 'updatedAt'])
-        && data.keys().hasOnly(['brandName', 'heroTitle', 'heroSubtitle', 'announcement', 'disclosureText', 'contactEmail', 'updatedAt'])
+      return data.keys().hasAll([
+          'brandName', 'heroTitle', 'heroSubtitle', 'disclosureText', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'brandName', 'heroTitle', 'heroSubtitle', 'announcement',
+          'disclosureText', 'contactEmail', 'updatedAt'
+        ])
         && data.brandName is string && data.brandName.size() >= 2 && data.brandName.size() <= 60
         && data.heroTitle is string && data.heroTitle.size() >= 5 && data.heroTitle.size() <= 140
         && data.heroSubtitle is string && data.heroSubtitle.size() >= 10 && data.heroSubtitle.size() <= 360
         && (!('announcement' in data) || (data.announcement is string && data.announcement.size() <= 160))
         && data.disclosureText is string && data.disclosureText.size() >= 10 && data.disclosureText.size() <= 600
         && (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 120))
-        && data.updatedAt is timestamp && data.updatedAt == request.time;
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
     }
 
     function isValidClick(data) {
@@ -269,20 +269,23 @@ service cloud.firestore {
         && isValidId(data.productId)
         && data.productTitle is string && data.productTitle.size() >= 1 && data.productTitle.size() <= 140
         && isAllowedNetwork(data.network)
-        && data.createdAt is timestamp && data.createdAt == request.time;
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
     }
 
     match /products/{productId} {
-      allow get: if isValidId(productId) && (existing().active == true || isAdmin());
-      allow list: if existing().active == true || isAdmin();
-      allow create: if isAdmin() && isValidId(productId) && isValidProductCreate(incoming());
+      allow get: if isValidId(productId) && (resource.data.active == true || isAdmin());
+      allow list: if resource.data.active == true || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(productId)
+        && isValidProductCreate(request.resource.data);
       allow update: if isAdmin()
         && isValidId(productId)
-        && isValidProductFields(incoming())
-        && incoming().createdAt == existing().createdAt
-        && incoming().ownerEmail == existing().ownerEmail
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
+        && isValidProductFields(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.ownerEmail == resource.data.ownerEmail
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'title', 'network', 'category', 'price', 'originalPrice',
           'currency', 'affiliateUrl', 'imageUrl', 'summary',
           'highlights', 'rating', 'badgeText', 'featured',
@@ -294,16 +297,18 @@ service cloud.firestore {
     match /settings/{settingId} {
       allow get: if settingId == 'storefront';
       allow list: if isAdmin();
-      allow create, update: if isAdmin() && settingId == 'storefront' && isValidSettings(incoming());
+      allow create, update: if isAdmin()
+        && settingId == 'storefront'
+        && isValidSettings(request.resource.data);
       allow delete: if false;
     }
 
     match /clicks/{clickId} {
       allow get, list: if isAdmin();
       allow create: if isValidId(clickId)
-        && isValidClick(incoming())
-        && exists(/databases/$(database)/documents/products/$(incoming().productId))
-        && get(/databases/$(database)/documents/products/$(incoming().productId)).data.active == true;
+        && isValidClick(request.resource.data)
+        && exists(/databases/$(database)/documents/products/$(request.resource.data.productId))
+        && get(/databases/$(database)/documents/products/$(request.resource.data.productId)).data.active == true;
       allow update: if false;
       allow delete: if isAdmin() && isValidId(clickId);
     }

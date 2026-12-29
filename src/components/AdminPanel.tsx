@@ -966,11 +966,10 @@ export function AdminPanel({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="font-display text-xl text-[#111827]">
-                    Firestore Security Rules (`homairah-d8341`)
+                    Firestore Security Rules (homairah-d8341)
                   </h2>
                   <p className="mt-1 text-sm text-[#52525B]">
-                    Paste this into Firebase Console → Firestore Database → Rules
-                    and click Publish.
+                    Open Firestore Database → Rules, select all existing text (Ctrl+A), replace it with this code, and click Publish.
                   </p>
                 </div>
                 <button
