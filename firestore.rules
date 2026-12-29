@@ -1,0 +1,180 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny safety net for every path
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Shared Security Helpers ----------
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() == 'homairahjannat3@gmail.com';
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAllowedNetwork(network) {
+      return network in ['Amazon', 'JVZoo', 'AdCombo', 'WarriorPlus', 'Other'];
+    }
+
+    function isAllowedCurrency(currency) {
+      return currency in ['$', '৳', '€', '£'];
+    }
+
+    function isHttpsUrl(url) {
+      return url is string
+        && url.size() >= 10
+        && url.size() <= 1000
+        && url.matches('^https://.+');
+    }
+
+    function isOptionalImageUrl(url) {
+      return url is string
+        && url.size() <= 1000
+        && (url == '' || url.matches('^https://.+'));
+    }
+
+    function isValidHighlights(listVal) {
+      return listVal is list
+        && listVal.size() <= 8
+        && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() <= 160));
+    }
+
+    // ---------- Validation Blueprints ----------
+
+    function isValidProductFields(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 140
+        && isAllowedNetwork(data.network)
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 60
+        && data.price is number && data.price >= 0 && data.price <= 1000000
+        && (!('originalPrice' in data) || (data.originalPrice is number && data.originalPrice >= 0 && data.originalPrice <= 1000000))
+        && isAllowedCurrency(data.currency)
+        && isHttpsUrl(data.affiliateUrl)
+        && (!('imageUrl' in data) || isOptionalImageUrl(data.imageUrl))
+        && data.summary is string && data.summary.size() >= 5 && data.summary.size() <= 800
+        && isValidHighlights(data.highlights)
+        && (!('rating' in data) || (data.rating is number && data.rating >= 1 && data.rating <= 5))
+        && (!('badgeText' in data) || (data.badgeText is string && data.badgeText.size() <= 32))
+        && data.featured is bool
+        && data.active is bool
+        && data.ownerEmail is string && data.ownerEmail.lower() == 'homairahjannat3@gmail.com'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProductCreate(data) {
+      return data.keys().hasAll([
+          'title', 'network', 'category', 'price', 'currency',
+          'affiliateUrl', 'summary', 'highlights', 'featured',
+          'active', 'ownerEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'network', 'category', 'price', 'originalPrice',
+          'currency', 'affiliateUrl', 'imageUrl', 'summary',
+          'highlights', 'rating', 'badgeText', 'featured',
+          'active', 'ownerEmail', 'createdAt', 'updatedAt'
+        ])
+        && isValidProductFields(data)
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll([
+          'brandName', 'heroTitle', 'heroSubtitle', 'disclosureText', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'brandName', 'heroTitle', 'heroSubtitle', 'announcement',
+          'disclosureText', 'contactEmail', 'updatedAt'
+        ])
+        && data.brandName is string && data.brandName.size() >= 2 && data.brandName.size() <= 60
+        && data.heroTitle is string && data.heroTitle.size() >= 5 && data.heroTitle.size() <= 140
+        && data.heroSubtitle is string && data.heroSubtitle.size() >= 10 && data.heroSubtitle.size() <= 360
+        && (!('announcement' in data) || (data.announcement is string && data.announcement.size() <= 160))
+        && data.disclosureText is string && data.disclosureText.size() >= 10 && data.disclosureText.size() <= 600
+        && (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 120))
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidClick(data) {
+      return data.keys().hasAll(['productId', 'productTitle', 'network', 'createdAt'])
+        && data.keys().hasOnly(['productId', 'productTitle', 'network', 'createdAt'])
+        && isValidId(data.productId)
+        && data.productTitle is string && data.productTitle.size() >= 1 && data.productTitle.size() <= 140
+        && isAllowedNetwork(data.network)
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    // ---------- Collection Rules ----------
+
+    // 1. Affiliate Products
+    // Public visitors can read only active products.
+    // Only the verified admin (homairahjannat3@gmail.com) can read drafts, create, update, or delete.
+    match /products/{productId} {
+      allow get: if isValidId(productId) && (existing().active == true || isAdmin());
+      allow list: if existing().active == true || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(productId)
+        && isValidProductCreate(incoming());
+      allow update: if isAdmin()
+        && isValidId(productId)
+        && isValidProductFields(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerEmail == existing().ownerEmail
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'network', 'category', 'price', 'originalPrice',
+          'currency', 'affiliateUrl', 'imageUrl', 'summary',
+          'highlights', 'rating', 'badgeText', 'featured',
+          'active', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // 2. Storefront Settings (single public document: settings/storefront)
+    match /settings/{settingId} {
+      allow get: if settingId == 'storefront';
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && settingId == 'storefront'
+        && isValidSettings(incoming());
+      allow delete: if false;
+    }
+
+    // 3. Outbound Affiliate Click Logs (anonymous, zero PII)
+    // Visitors can log a click only for an existing active product.
+    // Only the verified admin can view or delete click analytics.
+    match /clicks/{clickId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(clickId)
+        && isValidClick(incoming())
+        && exists(/databases/$(database)/documents/products/$(incoming().productId))
+        && get(/databases/$(database)/documents/products/$(incoming().productId)).data.active == true;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(clickId);
+    }
+  }
+}

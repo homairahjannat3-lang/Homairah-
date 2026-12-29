@@ -1,0 +1,6 @@
+{
+  "name": "Homairah Select",
+  "description": "Curated affiliate e-commerce storefront featuring vetted finds from Amazon, JVZoo, AdCombo, and WarriorPlus, with a Gmail-restricted Firebase admin studio ready for GitHub Pages hosting.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
